@@ -1,8 +1,9 @@
 {
   "_nota": "Tus programas de iVoox. Para añadir uno, copia una línea y cambia el nombre y el número (el número sale del enlace del podcast: ..._sq_f1NUMERO_1.html). GitHub vuelve a leerlos cada 3 horas.",
   "podcasts": [
-    {"nombre": "Conexión Lúdica", "id": "691193"},
-    {"nombre": "Polos Opuestos Podcast", "id": "621036"},
-    {"nombre": "Podcast Días de Juego", "id": "46449"}
+    {
+      "nombre": "Polos Opuestos Podcast",
+      "id": "621036"
+    }
   ]
 }
