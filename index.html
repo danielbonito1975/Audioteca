@@ -179,7 +179,7 @@ h3{font-size:14px;color:var(--mute);text-transform:uppercase;letter-spacing:.08e
   <section class="tab" id="t-ivoox">
     <div id="ivAudio" class="card ivp" hidden>
       <div class="row" style="flex-wrap:nowrap;align-items:center">
-        <img id="ivaImg" alt="">
+        <img id="ivaImg" alt="" referrerpolicy="no-referrer">
         <div class="grow"><div id="ivaT" class="ti"></div><div id="ivaA" class="au"></div></div>
         <button class="btn sm" data-act="ivaClose">Cerrar</button>
       </div>
@@ -657,13 +657,13 @@ function renderIv(){
   const nuevos = p => p.episodios.filter(e => !IVST[e.id]).length;
   $('#ivSubMsg').textContent = `${IVF.podcasts.length} programas · actualizado ${hace(IVF.actualizado)}`;
   $('#ivPods').innerHTML = `<span class="chip pod ${IVSEL.pod ? '' : 'on'}" data-act="ivPod" data-id="">Todos</span>` +
-    IVF.podcasts.map(p => `<span class="chip pod ${IVSEL.pod === p.id ? 'on' : ''}" data-act="ivPod" data-id="${esc(p.id)}">${p.imagen ? `<img src="${esc(p.imagen)}" alt="">` : ''}${esc(p.titulo)}${nuevos(p) ? ` · ${nuevos(p)}` : ''}</span>`).join('');
+    IVF.podcasts.map(p => `<span class="chip pod ${IVSEL.pod === p.id ? 'on' : ''}" data-act="ivPod" data-id="${esc(p.id)}">${p.imagen ? `<img src="${esc(p.imagen)}" alt="" referrerpolicy="no-referrer">` : ''}${esc(p.titulo)}${nuevos(p) ? ` · ${nuevos(p)}` : ''}</span>`).join('');
   const st = $('#ivEpSt').value;
   const rows = eps.filter(e => (!IVSEL.pod || e.pod.id === IVSEL.pod) && (!st || epState(e) === st || (st === 'nuevo' && epState(e) === 'empezado')));
   $('#ivEps').innerHTML = rows.slice(0, IVSEL.shown).map(e => {
     const s = epState(e), pos = IVPOS[e.id] || 0, pct = e.duracion ? Math.min(100, pos / e.duracion * 100) : 0;
     const img = e.imagen || e.pod.imagen;
-    return `<div class="it ${s === 'escuchado' ? 'done' : ''}"><div class="th sq" style="${img ? `background-image:url('${esc(img)}')` : ''}"></div><div class="bd">
+    return `<div class="it ${s === 'escuchado' ? 'done' : ''}"><div class="th sq">${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:8px">` : ''}</div><div class="bd">
       <div class="ti">${esc(e.titulo)}</div>
       <div class="au">${esc(e.pod.titulo)} · ${fmtFecha(e.fecha)}${e.duracion ? ' · ' + fmtDur(e.duracion) : ''}${s === 'empezado' && e.duracion ? ' · quedan ' + fmtDur(e.duracion - pos) : ''}</div>
       ${pct > 1 && s !== 'escuchado' ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}
