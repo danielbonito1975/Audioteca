@@ -108,6 +108,14 @@ details .ed{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .trk .bd{flex:1;min-width:0}
 .trk b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .trk small{color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ivp #ivaImg{width:56px;height:56px;border-radius:8px;object-fit:cover;background:#262b33;flex:0 0 56px}
+.ivp .ti{font-weight:700;line-height:1.3}
+.ivp .au{color:var(--mute);font-size:13px;margin-top:2px}
+.chip img{width:18px;height:18px;border-radius:4px;vertical-align:-4px;margin-right:5px;object-fit:cover}
+.chip.pod{font-size:13px;padding:5px 10px}
+.prog{height:3px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--iv)}
+.it.done{opacity:.6}
 h3{font-size:14px;color:var(--mute);text-transform:uppercase;letter-spacing:.08em;margin:22px 0 10px}
 </style>
 </head>
@@ -169,7 +177,34 @@ h3{font-size:14px;color:var(--mute);text-transform:uppercase;letter-spacing:.08e
 
   <!-- IVOOX -->
   <section class="tab" id="t-ivoox">
+    <div id="ivAudio" class="card ivp" hidden>
+      <div class="row" style="flex-wrap:nowrap;align-items:center">
+        <img id="ivaImg" alt="">
+        <div class="grow"><div id="ivaT" class="ti"></div><div id="ivaA" class="au"></div></div>
+        <button class="btn sm" data-act="ivaClose">Cerrar</button>
+      </div>
+      <audio id="ivaEl" controls preload="metadata" referrerpolicy="no-referrer" style="width:100%;margin-top:10px"></audio>
+      <div class="row" style="margin-top:6px">
+        <button class="btn sm" data-act="ivaSkip" data-s="-15">−15 s</button>
+        <button class="btn sm" data-act="ivaSkip" data-s="30">+30 s</button>
+        <select id="ivaRate" style="width:auto;padding:6px 8px;font-size:13px"><option value="1">1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option></select>
+        <a id="ivaLink" class="btn sm" target="_blank" rel="noopener">Ver en iVoox</a>
+      </div>
+    </div>
     <div id="ivPlayer"></div>
+
+    <div class="card hero" style="background:linear-gradient(135deg,rgba(255,138,30,.18),rgba(255,138,30,.02));border-color:rgba(255,138,30,.4)">
+      <h2>Mis programas de iVoox</h2>
+      <p id="ivSubMsg">Cargando…</p>
+      <div class="chips" id="ivPods" style="margin-top:10px"></div>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <select id="ivEpSt" style="width:auto"><option value="nuevo">Sin escuchar</option><option value="">Todos</option><option value="empezado">A medias</option><option value="favorito">Favoritos</option><option value="escuchado">Escuchados</option></select>
+    </div>
+    <div class="list" id="ivEps"></div>
+    <div class="row" style="margin-top:10px"><button class="btn sm" id="ivMore" data-act="ivMore" hidden>Ver más</button></div>
+
+    <h3>Guardados a mano</h3>
     <div class="card">
       <h2>Añadir de iVoox</h2>
       <p>Pega el enlace de un episodio (se podrá escuchar aquí) o de un podcast (se abrirá en iVoox).</p>
@@ -583,6 +618,112 @@ function libPlay(id){
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
+/* ============ Mis programas de iVoox (feed que actualiza GitHub) ============ */
+let IVF = null;                                   // contenido de ivoox-feed.json
+let IVST = LS.get('aud.ivst', {});                // estado por episodio: escuchado / favorito
+let IVPOS = LS.get('aud.ivpos', {});              // segundos escuchados por episodio
+const IVSEL = {pod:'', shown:25};
+let IVCUR = null;                                 // episodio sonando
+
+function fmtDur(s){ s = Math.round(s || 0); if(!s) return ''; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; }
+function fmtFecha(iso){ if(!iso) return ''; const d = new Date(iso); return d.toLocaleDateString('es-ES', {day:'numeric', month:'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'}); }
+function hace(iso){ const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; }
+
+async function loadIvFeed(){
+  try{
+    const r = await fetch('ivoox-feed.json?t=' + Date.now(), {cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    IVF = await r.json();
+    LS.set('aud.ivfeed', IVF);
+  }catch(e){
+    IVF = LS.get('aud.ivfeed', null);
+    if(!IVF){ $('#ivSubMsg').textContent = 'Todavía no hay episodios descargados. GitHub los traerá en unos minutos.'; return; }
+  }
+  renderIv();
+}
+function allEps(){
+  if(!IVF) return [];
+  return IVF.podcasts.flatMap(p => p.episodios.map(e => ({...e, pod:p})))
+    .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+}
+function epState(e){
+  const s = IVST[e.id];
+  if(s) return s;
+  return IVPOS[e.id] > 20 ? 'empezado' : 'nuevo';
+}
+function renderIv(){
+  if(!IVF) return;
+  const eps = allEps();
+  const nuevos = p => p.episodios.filter(e => !IVST[e.id]).length;
+  $('#ivSubMsg').textContent = `${IVF.podcasts.length} programas · actualizado ${hace(IVF.actualizado)}`;
+  $('#ivPods').innerHTML = `<span class="chip pod ${IVSEL.pod ? '' : 'on'}" data-act="ivPod" data-id="">Todos</span>` +
+    IVF.podcasts.map(p => `<span class="chip pod ${IVSEL.pod === p.id ? 'on' : ''}" data-act="ivPod" data-id="${esc(p.id)}">${p.imagen ? `<img src="${esc(p.imagen)}" alt="">` : ''}${esc(p.titulo)}${nuevos(p) ? ` · ${nuevos(p)}` : ''}</span>`).join('');
+  const st = $('#ivEpSt').value;
+  const rows = eps.filter(e => (!IVSEL.pod || e.pod.id === IVSEL.pod) && (!st || epState(e) === st || (st === 'nuevo' && epState(e) === 'empezado')));
+  $('#ivEps').innerHTML = rows.slice(0, IVSEL.shown).map(e => {
+    const s = epState(e), pos = IVPOS[e.id] || 0, pct = e.duracion ? Math.min(100, pos / e.duracion * 100) : 0;
+    const img = e.imagen || e.pod.imagen;
+    return `<div class="it ${s === 'escuchado' ? 'done' : ''}"><div class="th sq" style="${img ? `background-image:url('${esc(img)}')` : ''}"></div><div class="bd">
+      <div class="ti">${esc(e.titulo)}</div>
+      <div class="au">${esc(e.pod.titulo)} · ${fmtFecha(e.fecha)}${e.duracion ? ' · ' + fmtDur(e.duracion) : ''}${s === 'empezado' && e.duracion ? ' · quedan ' + fmtDur(e.duracion - pos) : ''}</div>
+      ${pct > 1 && s !== 'escuchado' ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}
+      <div class="ac">
+        <button class="btn sm" data-act="ivEpPlay" data-id="${esc(e.id)}">${ICON_PLAY}${s === 'empezado' ? 'Seguir' : 'Escuchar'}</button>
+        <button class="btn sm" data-act="ivEpSt" data-id="${esc(e.id)}" data-v="escuchado">${s === 'escuchado' ? 'Marcar sin escuchar' : 'Escuchado'}</button>
+        <button class="btn sm" data-act="ivEpSt" data-id="${esc(e.id)}" data-v="favorito" title="Favorito">${s === 'favorito' ? '♥' : '♡'}</button>
+      </div></div></div>`;
+  }).join('') || `<div class="empty">${st === 'nuevo' ? '¡Estás al día! No queda nada sin escuchar.' : 'Nada por aquí.'}</div>`;
+  $('#ivMore').hidden = rows.length <= IVSEL.shown;
+}
+$('#ivEpSt').value = LS.get('aud.ivfilter', 'nuevo');
+$('#ivEpSt').onchange = () => { LS.set('aud.ivfilter', $('#ivEpSt').value); IVSEL.shown = 25; renderIv(); };
+
+function setEpSt(id, v){
+  if(IVST[id] === v || (v === 'escuchado' && IVST[id] === 'escuchado')) delete IVST[id];
+  else IVST[id] = v;
+  LS.set('aud.ivst', IVST); renderIv();
+}
+
+const ivaEl = $('#ivaEl');
+function ivPlay(id){
+  const e = allEps().find(x => x.id === id); if(!e) return;
+  IVCUR = e; LS.set('aud.ivcur', id);
+  $('#ivAudio').hidden = false;
+  $('#ivaT').textContent = e.titulo; $('#ivaA').textContent = e.pod.titulo + (e.fecha ? ' · ' + fmtFecha(e.fecha) : '');
+  $('#ivaImg').src = e.imagen || e.pod.imagen || '';
+  $('#ivaLink').href = e.enlace || e.pod.enlace;
+  ivaEl.src = e.mp3;
+  ivaEl.playbackRate = +$('#ivaRate').value;
+  const start = IVPOS[id] || 0;
+  ivaEl.addEventListener('loadedmetadata', () => { if(start > 5 && start < (ivaEl.duration || 1e9) - 10) ivaEl.currentTime = start - 3; }, {once:true});
+  ivaEl.play().catch(() => {});
+  if('mediaSession' in navigator){
+    navigator.mediaSession.metadata = new MediaMetadata({title:e.titulo, artist:e.pod.titulo, album:'iVoox', artwork: (e.imagen || e.pod.imagen) ? [{src:e.imagen || e.pod.imagen, sizes:'512x512'}] : []});
+    navigator.mediaSession.setActionHandler('seekbackward', () => { ivaEl.currentTime -= 15; });
+    navigator.mediaSession.setActionHandler('seekforward', () => { ivaEl.currentTime += 30; });
+  }
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+let lastSave = 0;
+ivaEl.addEventListener('timeupdate', () => {
+  if(!IVCUR || Date.now() - lastSave < 5000) return;
+  lastSave = Date.now(); IVPOS[IVCUR.id] = Math.floor(ivaEl.currentTime); LS.set('aud.ivpos', IVPOS);
+});
+ivaEl.addEventListener('pause', () => { if(IVCUR){ IVPOS[IVCUR.id] = Math.floor(ivaEl.currentTime); LS.set('aud.ivpos', IVPOS); renderIv(); } });
+ivaEl.addEventListener('ended', () => {
+  if(!IVCUR) return;
+  IVST[IVCUR.id] = 'escuchado'; delete IVPOS[IVCUR.id];
+  LS.set('aud.ivst', IVST); LS.set('aud.ivpos', IVPOS); renderIv(); toast('Marcado como escuchado');
+});
+ivaEl.addEventListener('error', () => {
+  if(!IVCUR) return;
+  // Si iVoox no deja reproducir el mp3 directamente, usamos su reproductor oficial
+  $('#ivAudio').hidden = true;
+  $('#ivPlayer').innerHTML = `<div class="player" style="background:var(--panel)"><button class="btn sm x" data-act="closePlayer" data-p="iv">Cerrar</button><iframe src="https://www.ivoox.com/player_ej_${encodeURIComponent(IVCUR.id)}_6_1.html?c1=ff8a1e" height="200" allow="autoplay"></iframe></div>`;
+});
+$('#ivaRate').value = LS.get('aud.ivrate', '1');
+$('#ivaRate').onchange = () => { ivaEl.playbackRate = +$('#ivaRate').value; LS.set('aud.ivrate', $('#ivaRate').value); };
+
 /* ============ Ajustes ============ */
 $('#redir').textContent = REDIRECT;
 $('#cid').value = clientId();
@@ -594,7 +735,9 @@ $('#impFile').onchange = async e => {
     if(!Array.isArray(arr)) throw new Error('formato');
     const have = new Set(LIB.map(i => i.src + '|' + i.url));
     let n = 0; arr.forEach(i => { if(i && i.src && i.url && !have.has(i.src + '|' + i.url)){ LIB.push(i); n++; } });
-    saveLib(); renderLib('yt'); renderLib('iv'); toast(`Importados ${n} elementos`);
+    if(data.ivst){ IVST = {...data.ivst, ...IVST}; LS.set('aud.ivst', IVST); }
+    if(data.ivpos){ for(const k in data.ivpos) IVPOS[k] = Math.max(IVPOS[k] || 0, data.ivpos[k]); LS.set('aud.ivpos', IVPOS); }
+    saveLib(); renderLib('yt'); renderLib('iv'); renderIv(); toast(`Importados ${n} elementos`);
   }catch(er){ toast('Ese archivo no es una copia de Audioteca'); }
   e.target.value = '';
 };
@@ -617,6 +760,12 @@ document.addEventListener('click', async e => {
     case 'ytAdd': return ytAdd();
     case 'ivAdd': return ivAdd();
     case 'libPlay': return libPlay(b.dataset.id);
+    case 'ivPod': IVSEL.pod = b.dataset.id; IVSEL.shown = 25; return renderIv();
+    case 'ivMore': IVSEL.shown += 25; return renderIv();
+    case 'ivEpPlay': return ivPlay(b.dataset.id);
+    case 'ivEpSt': return setEpSt(b.dataset.id, b.dataset.v);
+    case 'ivaSkip': ivaEl.currentTime = Math.max(0, ivaEl.currentTime + +b.dataset.s); return;
+    case 'ivaClose': ivaEl.pause(); ivaEl.removeAttribute('src'); ivaEl.load(); IVCUR = null; LS.del('aud.ivcur'); $('#ivAudio').hidden = true; return;
     case 'closePlayer': $('#' + b.dataset.p + 'Player').innerHTML = ''; return;
     case 'tag': { const P = b.dataset.src; FILTER[P].tag = FILTER[P].tag === b.dataset.tag ? '' : b.dataset.tag; return renderLib(P === 'yt' ? 'yt' : 'iv'); }
     case 'libSave': {
@@ -636,7 +785,7 @@ document.addEventListener('click', async e => {
     }
     case 'copyRedir': try{ await navigator.clipboard.writeText(REDIRECT); toast('Copiada'); }catch(er){ toast('Cópiala a mano'); } return;
     case 'export': {
-      const blob = new Blob([JSON.stringify({app:'audioteca', fecha:new Date().toISOString(), lib:LIB}, null, 2)], {type:'application/json'});
+      const blob = new Blob([JSON.stringify({app:'audioteca', fecha:new Date().toISOString(), lib:LIB, ivst:IVST, ivpos:IVPOS}, null, 2)], {type:'application/json'});
       const u = URL.createObjectURL(blob); const l = document.createElement('a');
       l.href = u; l.download = 'audioteca-copia.json'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(()=>URL.revokeObjectURL(u), 1000); return;
     }
@@ -647,6 +796,12 @@ document.addEventListener('click', async e => {
 (async () => {
   showTab(LS.get('aud.tab', 'spotify'));
   renderLib('yt'); renderLib('iv');
+  loadIvFeed().then(() => {
+    const cur = LS.get('aud.ivcur', null), e = cur && allEps().find(x => x.id === cur);
+    if(e){ IVCUR = e; $('#ivAudio').hidden = false; $('#ivaT').textContent = e.titulo; $('#ivaA').textContent = e.pod.titulo;
+      $('#ivaImg').src = e.imagen || e.pod.imagen || ''; $('#ivaLink').href = e.enlace || e.pod.enlace; ivaEl.src = e.mp3;
+      ivaEl.addEventListener('loadedmetadata', () => { const s = IVPOS[e.id] || 0; if(s > 5) ivaEl.currentTime = s - 3; }, {once:true}); }
+  });
   await handleRedirect();
   initSpotify();
 })();
